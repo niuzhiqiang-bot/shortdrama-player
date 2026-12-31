@@ -7,6 +7,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+from fanqie import FanqieAdapter
 from hongguo import HongguoAdapter
 from overseas import create_adapter
 from reelshort import ReelShortAdapter
@@ -19,6 +20,7 @@ PLATFORMS = [
     {"id": "netshort", "name": "NetShort", "mark": "N", "color": "#e9bc6c", "default_language": "en"},
     {"id": "goodshort", "name": "GoodShort", "mark": "G", "color": "#6fcbb0", "default_language": "en"},
     {"id": "hongguo", "name": "红果短剧", "mark": "红", "color": "#f28754", "default_language": "zh-CN"},
+    {"id": "fanqie", "name": "番茄短剧", "mark": "番", "color": "#ff5c5c", "default_language": "zh-CN"},
 ]
 PLATFORM_IDS = {row["id"] for row in PLATFORMS}
 LANGUAGE_NAMES = {"en": "English", "es": "Español", "fr": "Français", "de": "Deutsch", "pt": "Português", "ja": "日本語", "ko": "한국어", "zh-CN": "简体中文"}
@@ -76,6 +78,8 @@ class ProviderManager:
         self.base_url = HongguoAdapter.validate_base_url(os.environ.get("HONGGUO_BASE_URL", ""))
         self.api_key = os.environ.get("HONGGUO_API_KEY", "")
         self.managed_hongguo_url = None
+        self.fanqie_base_url = os.environ.get("FANQIE_BASE_URL", "http://127.0.0.1:18921").rstrip("/")
+        self.fanqie_token = os.environ.get("FANQIE_TOKEN", "")
 
     def get_session(self, key=None):
         with self.lock:
@@ -96,7 +100,7 @@ class ProviderManager:
     def client(self, session, platform, language):
         if platform not in PLATFORM_IDS:
             raise ValueError("不支持的平台")
-        if platform == "hongguo":
+        if platform in {"hongguo", "fanqie"}:
             language = "zh-CN"
         elif language in ("zh-CN", "zh") or language not in LANGUAGE_NAMES:
             language = "en"
@@ -104,6 +108,8 @@ class ProviderManager:
         if key not in session.clients:
             if platform == "hongguo":
                 client = HongguoAdapter(self.base_url, self.api_key)
+            elif platform == "fanqie":
+                client = FanqieAdapter(self.fanqie_base_url, self.fanqie_token)
             elif platform == "reelshort":
                 client = ReelShortAdapter()
             else:
@@ -114,8 +120,10 @@ class ProviderManager:
     def platform_info(self):
         return [{**row, "configured": bool(self.base_url) if row["id"] == "hongguo" else True,
                  "languages": [{"id": code, "name": LANGUAGE_NAMES[code]} for code in
-                               (["zh-CN"] if row["id"] == "hongguo" else list(LANGUAGE_NAMES)[:-1])],
-                 "note": "搜索包含官网推荐" if row["id"] == "netshort" else "官网开放集播放" if row["id"] == "hongguo" else ""}
+                               (["zh-CN"] if row["id"] in {"hongguo", "fanqie"} else list(LANGUAGE_NAMES)[:-1])],
+                 "note": ("搜索包含官网推荐" if row["id"] == "netshort" else
+                          "官网开放集播放" if row["id"] == "hongguo" else
+                          "番茄看剧/视频频道" if row["id"] == "fanqie" else "")}
                 for row in PLATFORMS]
 
     def config(self):
@@ -138,14 +146,16 @@ class ProviderManager:
 
     def rank_all(self, session, language="en"):
         items = []
-        platforms_order = ["hongguo", "dramabox", "reelshort", "dramawave", "netshort", "goodshort"]
+        platforms_order = ["hongguo", "fanqie", "dramabox", "reelshort", "dramawave", "netshort", "goodshort"]
         platform_items = {}
         for p in platforms_order:
             try:
-                lang = "zh-CN" if p == "hongguo" else "en"
+                lang = "zh-CN" if p in {"hongguo", "fanqie"} else "en"
                 c = self.client(session, p, lang)
                 if p == "hongguo":
                     res = c.rank(category="all", board="new_rank", language=lang)
+                elif p == "fanqie":
+                    res = c.rank(category="all", board="hot", language=lang)
                 elif p == "dramabox":
                     res = c.rank(board="trending", language=lang)
                 elif p == "reelshort":
@@ -182,8 +192,8 @@ class ProviderManager:
         }
 
     def call(self, session, platform, operation, data):
-        language = data.get("language") or ("zh-CN" if platform == "hongguo" else "en")
-        if platform == "hongguo":
+        language = data.get("language") or ("zh-CN" if platform in {"hongguo", "fanqie"} else "en")
+        if platform in {"hongguo", "fanqie"}:
             language = "zh-CN"
         elif language in ("zh-CN", "zh") or language not in LANGUAGE_NAMES:
             language = "en"

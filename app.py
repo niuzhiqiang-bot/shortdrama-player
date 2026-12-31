@@ -108,7 +108,7 @@ class AppState:
                 output["cover"] = ""
         if output.get("status") == "playable" and output.get("url"):
             url, headers = output["url"], output.get("headers") or {}
-            private = output.get("platform") == "hongguo"
+            private = output.get("platform") in {"hongguo", "fanqie"}
             output["url"] = self.media.register(sid, url, headers,
                                                  "hls" if output.get("format") == "hls" else "binary", private)
             output["headers"] = {}
@@ -182,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/config":
                 self.respond(200, {"ok": True, "data": self.state.providers.config()})
             elif path == "/api/health":
-                self.respond(200, {"ok": True, "version": VERSION, "platforms": 6})
+                self.respond(200, {"ok": True, "version": VERSION, "platforms": 7})
             elif path.startswith("/api/"):
                 self.dispatch_api(path, {key: values[0] for key, values in parse_qs(urlsplit(self.path).query).items()})
             elif path.startswith("/media/"):
